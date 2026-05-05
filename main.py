@@ -1,10 +1,11 @@
 import uuid
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Header
 from sqlalchemy.orm import Session
 from app.config import APP_NAME, APP_ENV
 from app.dependencies import get_db
 from app.models import Payment
 from app.schemas import PaymentCreate, PaymentResponse
+from app.orders_client import get_order_details
 
 app = FastAPI(
     title=APP_NAME,
@@ -26,21 +27,35 @@ def health():
 
 
 @app.post("/payments", response_model=PaymentResponse)
-def create_payment(payload: PaymentCreate, db: Session = Depends(get_db)):
+def create_payment(payload: PaymentCreate, db: Session = Depends(get_db), authorization: str = Header(...)):
+    existing_payment = db.query(Payment).filter(
+        Payment.order_id == payload.order_id,
+        Payment.status == "success"
+    ).first()
+    if existing_payment:
+        raise HTTPException(
+            status_code=400,
+            detail="Order already paid"
+        )
+    token = authorization.split(" ")[1]
+    print(f"Received token: {token}")
+    order = get_order_details(payload.order_id, token)
+    if not order:
+        raise HTTPException(
+            status_code=404,
+            detail="Order not found"
+        )
     generated_payment_id = f"PAY-{uuid.uuid4().hex[:8].upper()}"
-
     payment = Payment(
-        order_id=payload.order_id,
+        order_id=order["order_id"],
         payment_id=generated_payment_id,
-        amount=payload.amount,
-        currency="INR",
+        amount=order["amount"],
+        currency=order["currency"],
         status="created"
     )
-
     db.add(payment)
     db.commit()
     db.refresh(payment)
-
     return payment
 
 @app.get("/payments/{payment_id}", response_model=PaymentResponse)

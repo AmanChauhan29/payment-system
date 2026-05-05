@@ -4,8 +4,6 @@ from decimal import Decimal
 
 class PaymentCreate(BaseModel):
     order_id: str
-    amount: Decimal
-
 
 class PaymentResponse(BaseModel):
     payment_id: str
